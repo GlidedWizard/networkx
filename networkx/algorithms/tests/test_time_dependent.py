@@ -217,7 +217,8 @@ class TestCdIndex:
         }
 
         nx.set_node_attributes(G, node_attrs)
-        assert nx.cd_index(G, 4, time_delta=_delta) == 0.0
+        with pytest.raises(nx.NetworkXError, match="The cd index cannot be defined."):
+            nx.cd_index(G, 4, time_delta=_delta)
 
     def test_node_with_no_successors(self):
         G = nx.DiGraph()
@@ -429,3 +430,87 @@ class TestCdIndex:
         nx.set_node_attributes(G, node_attrs)
 
         assert nx.cd_index(G, 5, time_delta=_delta) == 1
+
+    def test_cd_index_denominator_time_window(self):
+        G = nx.DiGraph()
+        G.add_nodes_from(
+            [
+                ("prior", {"time": 2019}),
+                ("focal", {"time": 2020}),
+                ("early", {"time": 2021}),
+                ("late", {"time": 2030}),
+                ("before_focal", {"time": 2019}),
+            ]
+        )
+        G.add_edges_from([("focal", "prior"), ("early", "focal")])
+
+        assert nx.cd_index(G, "focal", 3) == 1.0
+
+        G.add_edge("late", "prior")
+        assert nx.cd_index(G, "focal", 3) == 1.0
+
+        G.add_edge("before_focal", "prior")
+        assert nx.cd_index(G, "focal", 3) == 1.0
+
+    def test_cd_index_strict_lower_bound(self):
+        G = nx.DiGraph()
+        G.add_nodes_from(
+            [
+                ("prior", {"time": 2019}),
+                ("focal", {"time": 2020}),
+                ("early", {"time": 2021}),
+                ("same_ref", {"time": 2020}),
+                ("same_both", {"time": 2020}),
+            ]
+        )
+        G.add_edges_from(
+            [
+                ("focal", "prior"),
+                ("early", "focal"),
+                ("same_ref", "prior"),
+                ("same_both", "focal"),
+                ("same_both", "prior"),
+            ]
+        )
+
+        assert nx.cd_index(G, "focal", 3) == 1.0
+
+    def test_cd_index_only_same_timestamp_raises(self):
+        G = nx.DiGraph()
+        G.add_nodes_from(
+            [
+                ("prior", {"time": 2019}),
+                ("focal", {"time": 2020}),
+                ("same", {"time": 2020}),
+            ]
+        )
+        G.add_edges_from([("focal", "prior"), ("same", "focal")])
+
+        with pytest.raises(nx.NetworkXError, match="The cd index cannot be defined."):
+            nx.cd_index(G, "focal", 3)
+
+        G_late = nx.DiGraph()
+        G_late.add_nodes_from(
+            [
+                ("prior", {"time": 2019}),
+                ("focal", {"time": 2020}),
+                ("late", {"time": 2030}),
+            ]
+        )
+        G_late.add_edges_from([("focal", "prior"), ("late", "prior")])
+
+        with pytest.raises(nx.NetworkXError, match="The cd index cannot be defined."):
+            nx.cd_index(G_late, "focal", 3)
+
+    def test_node_with_no_predecessors_in_window_returns_zero(self):
+        G = nx.DiGraph()
+        G.add_nodes_from(
+            [
+                ("prior", {"time": 2019}),
+                ("focal", {"time": 2020}),
+                ("other", {"time": 2021}),
+            ]
+        )
+        G.add_edges_from([("focal", "prior"), ("other", "prior")])
+
+        assert nx.cd_index(G, "focal", 3) == 0.0
